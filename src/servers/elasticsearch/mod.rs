@@ -252,15 +252,19 @@ pub fn internal_error(e: impl std::error::Error) -> rmcp::Error {
 ///
 /// TODO (in rmcp): if rmcp::Error had a variant that accepts a CallToolResult, this would
 /// allow to use the '?' operator while sending a result to the client.
-pub fn handle_error(result: Result<Response, elasticsearch::Error>) -> Result<Response, rmcp::Error> {
-    match result {
-        Ok(resp) => resp.error_for_status_code(),
-        Err(e) => {
-            tracing::error!("Error: {:?}", &e);
-            Err(e)
-        }
+pub async fn handle_error(result: Result<Response, elasticsearch::Error>) -> Result<Response, rmcp::Error> {
+    let resp = result.map_err(|e| {
+        tracing::error!("Error: {:?}", &e);
+        internal_error(e)
+    })?;
+    let status = resp.status_code();
+    if status.is_client_error() || status.is_server_error() {
+        // Keep ES's error body: it tells the client which field/query part was wrong.
+        let url = resp.url().to_string();
+        let body: String = resp.text().await.unwrap_or_default().chars().take(2000).collect();
+        return Err(rmcp::Error::internal_error(format!("HTTP {status} for url ({url}): {body}"), None));
     }
-    .map_err(internal_error)
+    Ok(resp)
 }
 
 pub async fn read_json<T: DeserializeOwned>(
@@ -270,12 +274,12 @@ pub async fn read_json<T: DeserializeOwned>(
     // tracing::debug!("Received json {text}");
     // serde_json::from_str(&text).map_err(internal_error)
 
-    let response = handle_error(response)?;
+    let response = handle_error(response).await?;
     response.json().await.map_err(internal_error)
 }
 
 #[allow(dead_code)]
 pub async fn read_text(result: Result<Response, elasticsearch::Error>) -> Result<String, rmcp::Error> {
-    let response = handle_error(result)?;
+    let response = handle_error(result).await?;
     response.text().await.map_err(internal_error)
 }

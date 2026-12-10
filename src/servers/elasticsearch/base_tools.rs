@@ -134,7 +134,9 @@ impl EsBaseTools {
         let response: MappingResponse = read_json(response).await?;
 
         // use the first mapping (we can have many if the name is a wildcard)
-        let mapping = response.values().next().unwrap();
+        let mapping = response.values().next().ok_or_else(|| {
+            rmcp::Error::invalid_params(format!("No index matches '{index}'"), None)
+        })?;
 
         Ok(CallToolResult::success(vec![
             Content::text(format!("Mappings for index {index}:")),
@@ -366,13 +368,15 @@ pub struct Mappings {
 pub struct Mapping {
     #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
     pub meta: Option<JsonObject>,
+    #[serde(default)]
     properties: HashMap<String, MappingProperty>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct MappingProperty {
-    #[serde(rename = "type")]
-    pub type_: String,
+    // Object fields have only `properties` (kept in `settings`), no `type`.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
     #[serde(flatten)]
     pub settings: HashMap<String, serde_json::Value>,
 }
