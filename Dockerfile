@@ -23,6 +23,9 @@ RUN cargo build --release
 
 FROM cgr.dev/chainguard/wolfi-base:latest
 
+# The binary links OpenSSL dynamically; wolfi-base:latest no longer ships it.
+RUN apk add --no-cache libssl3 libcrypto3 ca-certificates-bundle
+
 COPY --from=builder /app/target/release/elasticsearch-core-mcp-server /usr/local/bin/elasticsearch-core-mcp-server
 
 ENV CONTAINER_MODE=true
